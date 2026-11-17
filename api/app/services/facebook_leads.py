@@ -369,6 +369,7 @@ def _ingest_graph_style_lead(
     keep_existing_attribution: bool = False,
     summary_extra: dict[str, Any] | None = None,
     event_extra: dict[str, Any] | None = None,
+    language: str = "en",
 ) -> None:
     """Shared lead ingestion. The keyword defaults reproduce the Facebook/Make
     behaviour exactly; other sources (Google Ads) override them.
@@ -445,7 +446,7 @@ def _ingest_graph_style_lead(
             phone=phone,
             company=company,
             can_contact=True,
-            language="en",
+            language=language,
             lead_source=attribution.get("lead_source"),
             form_id=attribution.get("form_id"),
             form_name=attribution.get("form_name"),

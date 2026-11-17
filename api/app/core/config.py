@@ -80,6 +80,11 @@ class Settings:
     # (tagged test_lead) so the hookup can be verified end to end.
     google_ads_accept_test_leads: bool = _get_bool("GOOGLE_ADS_ACCEPT_TEST_LEADS", True)
 
+    # Website enquiry forms (healthclinicturkiye.com). The Cloudflare enquiry
+    # Worker forwards each stored, non-spam enquiry server-to-server and sends
+    # this value in the X-Webhook-Secret header.
+    website_lead_webhook_secret: str | None = os.getenv("WEBSITE_LEAD_WEBHOOK_SECRET")
+
     # WhatsApp Cloud API webhook ingestion
     whatsapp_verify_token: str = os.getenv("WHATSAPP_VERIFY_TOKEN", "berk-whatsapp-verify")
     whatsapp_app_secret: str | None = os.getenv("WHATSAPP_APP_SECRET")

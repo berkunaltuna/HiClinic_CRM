@@ -15,6 +15,7 @@ from app.api import (
     webhooks_meta,
     webhooks_make,
     webhooks_google,
+    webhooks_website,
     webhooks_whatsapp,
     workflows,
     tags,
@@ -48,6 +49,7 @@ api_router.include_router(webhooks_twilio.router)
 api_router.include_router(webhooks_meta.router)
 api_router.include_router(webhooks_make.router)
 api_router.include_router(webhooks_google.router)
+api_router.include_router(webhooks_website.router)
 api_router.include_router(webhooks_whatsapp.router)
 api_router.include_router(workflows.router)
 api_router.include_router(tags.router)

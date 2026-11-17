@@ -469,7 +469,7 @@ Suggested Make request body:
 
 ## Google Ads lead form webhook
 
-Scope: this receives submissions from **Google Ads' built-in lead form assets** only (the form Google shows inside the ad). Forms on our own website/WordPress landing pages do not come through here.
+Scope: this receives submissions from **Google Ads' built-in lead form assets** only (the form Google shows inside the ad). Forms on our own website come through the [website enquiry webhook](#website-enquiry-webhook) instead.
 
 - `POST /webhooks/google/ads-lead`
 
@@ -490,6 +490,28 @@ Env vars (read from `.env` via the api service's `env_file`):
 Leads are owned by `FACEBOOK_DEFAULT_OWNER_USER_ID` (or the newest user if unset).
 
 Setup in Google Ads: campaign → **Assets** → lead form → **Lead delivery options** → **Webhook integration**; Webhook URL `https://<public-api-host>/webhooks/google/ads-lead`, Key = `GOOGLE_ADS_WEBHOOK_KEY`; click **Send test data**.
+
+## Website enquiry webhook
+
+Every form on healthclinicturkiye.com (consultation, contact, the London landing pages) posts to the Cloudflare enquiry Worker (`healthclinicturkiye` repo, `workers/enquiry`). The Worker stores the enquiry in D1, emails the clinic, and then forwards it here server-to-server. Spam (honeypot, link in message, failed Turnstile, not from the site) is never forwarded.
+
+- `POST /webhooks/website/enquiry`, header `X-Webhook-Secret: <WEBSITE_LEAD_WEBHOOK_SECRET>`, JSON body
+
+What a submission does:
+
+- 403 on a missing/wrong secret, 503 while `WEBSITE_LEAD_WEBHOOK_SECRET` is unset (the Worker retries, and the enquiry stays in D1 either way).
+- Deduplicates on the enquiry reference (`website:HC-XXXXXX` in `facebook_lead_events`), so Worker retries and resyncs never create a second lead.
+- Matches an existing customer by phone, then email (same matcher as Google Ads); otherwise creates a customer in stage **new** with `lead_source=website`, `form_name` = the site form (e.g. `consultation`, `london-breast-preserve-2026-v2-quick`), and `language` from the page locale.
+- Existing customers keep their stage, name and original attribution; the enquiry is added as an interaction "Website enquiry HC-…" holding the message, page, country, marketing consent, consent version and signed photo links (valid 90 days).
+- Tags: `website`, `website_enquiry`, `form:<form>`, `country:<country>`, treatment tags, `new_lead` for new customers, and `needs_check` when the Worker delivered the email with `[CHECK]` (e.g. Turnstile token missing).
+
+Env var: `WEBSITE_LEAD_WEBHOOK_SECRET` (required), e.g. `openssl rand -hex 32`. Leads are owned by `FACEBOOK_DEFAULT_OWNER_USER_ID` (or the newest user if unset).
+
+Connect it (setup steps also in the Worker's README):
+
+1. CRM server: add `WEBSITE_LEAD_WEBHOOK_SECRET=<secret>` to `.env`, then `docker compose up -d api`.
+2. Worker: set `CRM_WEBHOOK_URL` in `workers/enquiry/wrangler.jsonc` to `https://<public-api-host>/webhooks/website/enquiry`, run `npx wrangler secret put CRM_WEBHOOK_SECRET` with the same secret, and deploy.
+3. Backfill past enquiries (optional, safe to repeat): `curl -X POST "https://healthclinicturkiye.com/api/enquiry/crm-resync?token=$ADMIN_TOKEN&days=90"`.
 
 ## Staff accounts
 
