@@ -10,6 +10,7 @@ export default function DoctorLayout({ children }: { children: React.ReactNode }
       nav={[
         { href: "/doctor/patients", label: "Patients" },
         { href: "/doctor/photos", label: "Photos" },
+        { href: "/doctor/calendar", label: "Calendar" },
       ]}
     >
       {children}

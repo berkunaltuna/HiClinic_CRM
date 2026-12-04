@@ -2,11 +2,16 @@ from __future__ import annotations
 
 import uuid
 import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import ExcludeConstraint
 from sqlalchemy.orm import relationship
 from enum import Enum
 
 
 from app.db.base import Base
+
+# The doctor-appointment overlap constraint uses GiST on a uuid column (migration 0027 also
+# creates this; the test suite builds tables with create_all).
+sa.event.listen(Base.metadata, "before_create", sa.DDL("CREATE EXTENSION IF NOT EXISTS btree_gist"))
 
 class UserRole(str, Enum):
     admin = "admin"
@@ -557,10 +562,14 @@ class EventDay(Base):
 
 
 class Appointment(Base):
+    """A booked slot. Either an event booking (event_id set; times are the Events tab's UK
+    wall-clock values stored as if UTC) or a doctor appointment (doctor_user_id set; times
+    are real UTC instants and `timezone` is the IANA zone they are shown in)."""
+
     __tablename__ = "appointments"
 
     id = sa.Column(sa.UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, nullable=False)
-    event_id = sa.Column(sa.UUID(as_uuid=True), sa.ForeignKey("events.id", ondelete="CASCADE"), nullable=False)
+    event_id = sa.Column(sa.UUID(as_uuid=True), sa.ForeignKey("events.id", ondelete="CASCADE"), nullable=True)
     customer_id = sa.Column(sa.UUID(as_uuid=True), sa.ForeignKey("customers.id", ondelete="CASCADE"), nullable=False)
     deal_id = sa.Column(sa.UUID(as_uuid=True), sa.ForeignKey("deals.id", ondelete="SET NULL"), nullable=True)
     assigned_user_id = sa.Column(sa.UUID(as_uuid=True), sa.ForeignKey("users.id"), nullable=True)
@@ -572,10 +581,26 @@ class Appointment(Base):
     created_at = sa.Column(sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False)
     updated_at = sa.Column(sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False)
 
+    # --- Doctor appointments (see app/services/scheduling.py) ---
+    doctor_user_id = sa.Column(sa.UUID(as_uuid=True), sa.ForeignKey("users.id", ondelete="RESTRICT"), nullable=True)
+    timezone = sa.Column(sa.String(64))
+    location_type = sa.Column(sa.String(20))  # in_person | online
+    location = sa.Column(sa.String(300))
+    video_url = sa.Column(sa.String(500))
+    source = sa.Column(sa.String(30))  # patient_link | staff
+    availability_rule_id = sa.Column(sa.UUID(as_uuid=True), sa.ForeignKey("doctor_availability_rules.id", ondelete="SET NULL"), nullable=True)
+    booking_invitation_id = sa.Column(sa.UUID(as_uuid=True), sa.ForeignKey("booking_invitations.id", ondelete="SET NULL"), nullable=True)
+    created_by_user_id = sa.Column(sa.UUID(as_uuid=True), sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    cancelled_at = sa.Column(sa.DateTime(timezone=True))
+    cancelled_by_user_id = sa.Column(sa.UUID(as_uuid=True), sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    cancelled_by_actor = sa.Column(sa.String(20))  # staff | patient
+    cancel_reason = sa.Column(sa.String(300))
+
     event = relationship("Event", back_populates="appointments")
     customer = relationship("Customer")
     deal = relationship("Deal")
-    assigned_user = relationship("User")
+    assigned_user = relationship("User", foreign_keys=[assigned_user_id])
+    doctor = relationship("User", foreign_keys=[doctor_user_id])
 
     @property
     def customer_name(self) -> str | None:
@@ -592,6 +617,24 @@ class Appointment(Base):
     __table_args__ = (
         sa.Index("ix_appointments_event_starts", "event_id", "starts_at"),
         sa.Index("ix_appointments_customer", "customer_id"),
+        sa.Index("ix_appointments_doctor_starts", "doctor_user_id", "starts_at"),
+        sa.CheckConstraint("event_id IS NOT NULL OR doctor_user_id IS NOT NULL", name="ck_appointments_event_or_doctor"),
+        # Database-level double-booking guard: two active appointments of one doctor can
+        # never overlap, whatever the application code does (needs btree_gist).
+        ExcludeConstraint(
+            ("doctor_user_id", "="),
+            (sa.text("tstzrange(starts_at, ends_at, '[)')"), "&&"),
+            name="ex_appointments_doctor_no_overlap",
+            using="gist",
+            where=sa.text("doctor_user_id IS NOT NULL AND status <> 'cancelled'"),
+        ),
+        # One live appointment per booking invitation (a link can never double-book).
+        sa.Index(
+            "uq_appointments_invitation_active",
+            "booking_invitation_id",
+            unique=True,
+            postgresql_where=sa.text("booking_invitation_id IS NOT NULL AND status <> 'cancelled'"),
+        ),
     )
 
 
@@ -719,6 +762,8 @@ class ClinicSettings(Base):
     clinic_name = sa.Column(sa.String(200), nullable=False, server_default="Health Clinic")
     contact_phone = sa.Column(sa.String(50))
     contact_email = sa.Column(sa.String(320))
+    # Customised pipeline columns: [{"key", "label", "color"}] in board order. NULL = built-in defaults.
+    pipeline_stages = sa.Column(sa.JSON())
     updated_at = sa.Column(sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False)
 
 
@@ -1129,3 +1174,128 @@ class PatientDocument(Base):
         sa.CheckConstraint("category IN ('proforma')", name="ck_patient_documents_category"),
         sa.Index("ix_patient_documents_customer", "customer_id", "category", "superseded_at"),
     )
+
+
+# --- Doctor scheduling: availability, exceptions, booking invitations -------------------
+# See app/services/scheduling.py. Times of day in rules are local to the rule's IANA
+# timezone; every instant (exceptions, appointments) is stored in UTC.
+
+
+class DoctorAvailabilityRule(Base):
+    """Recurring availability: selected weekdays between two dates, between two local times.
+    Archived (never deleted) when removed, so appointments keep their reference."""
+
+    __tablename__ = "doctor_availability_rules"
+
+    id = sa.Column(sa.UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, nullable=False)
+    doctor_user_id = sa.Column(sa.UUID(as_uuid=True), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    appointment_type = sa.Column(sa.String(80), nullable=False, server_default="consultation")
+    starts_on = sa.Column(sa.Date(), nullable=False)
+    ends_on = sa.Column(sa.Date(), nullable=False)
+    # ISO weekday numbers, Monday=1 .. Sunday=7.
+    weekdays = sa.Column(sa.JSON(), nullable=False)
+    start_time = sa.Column(sa.Time(), nullable=False)
+    end_time = sa.Column(sa.Time(), nullable=False)
+    timezone = sa.Column(sa.String(64), nullable=False)
+    slot_minutes = sa.Column(sa.Integer(), nullable=False, server_default="30")
+    buffer_minutes = sa.Column(sa.Integer(), nullable=False, server_default="0")
+    min_notice_minutes = sa.Column(sa.Integer(), nullable=False, server_default="1440")
+    location_type = sa.Column(sa.String(20), nullable=False, server_default="in_person")
+    location = sa.Column(sa.String(300))
+    video_url = sa.Column(sa.String(500))
+    archived_at = sa.Column(sa.DateTime(timezone=True))
+    archived_by_user_id = sa.Column(sa.UUID(as_uuid=True), sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_by_user_id = sa.Column(sa.UUID(as_uuid=True), sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    updated_by_user_id = sa.Column(sa.UUID(as_uuid=True), sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at = sa.Column(sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False)
+    updated_at = sa.Column(sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False)
+
+    __table_args__ = (
+        sa.CheckConstraint("ends_on >= starts_on", name="ck_availability_rules_dates"),
+        sa.CheckConstraint("end_time > start_time", name="ck_availability_rules_times"),
+        sa.CheckConstraint("slot_minutes BETWEEN 5 AND 480", name="ck_availability_rules_slot"),
+        sa.CheckConstraint("buffer_minutes BETWEEN 0 AND 240", name="ck_availability_rules_buffer"),
+        sa.CheckConstraint("min_notice_minutes >= 0", name="ck_availability_rules_notice"),
+        sa.CheckConstraint("location_type IN ('in_person','online')", name="ck_availability_rules_location_type"),
+        sa.Index("ix_availability_rules_doctor", "doctor_user_id", "archived_at", "ends_on"),
+    )
+
+
+class DoctorAvailabilityException(Base):
+    """Time off / unavailable period. Removed (soft) rather than deleted."""
+
+    __tablename__ = "doctor_availability_exceptions"
+
+    id = sa.Column(sa.UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, nullable=False)
+    doctor_user_id = sa.Column(sa.UUID(as_uuid=True), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    starts_at = sa.Column(sa.DateTime(timezone=True), nullable=False)
+    ends_at = sa.Column(sa.DateTime(timezone=True), nullable=False)
+    timezone = sa.Column(sa.String(64), nullable=False)
+    # Staff only; never shown to patients.
+    reason = sa.Column(sa.String(200))
+    removed_at = sa.Column(sa.DateTime(timezone=True))
+    removed_by_user_id = sa.Column(sa.UUID(as_uuid=True), sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_by_user_id = sa.Column(sa.UUID(as_uuid=True), sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at = sa.Column(sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False)
+
+    __table_args__ = (
+        sa.CheckConstraint("ends_at > starts_at", name="ck_availability_exceptions_range"),
+        sa.Index("ix_availability_exceptions_doctor", "doctor_user_id", "removed_at", "ends_at"),
+    )
+
+
+class BookingInvitation(Base):
+    """A private, patient-specific, expiring and revocable booking link for one doctor,
+    appointment type and booking period. Only the token's SHA-256 is stored."""
+
+    __tablename__ = "booking_invitations"
+
+    id = sa.Column(sa.UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, nullable=False)
+    customer_id = sa.Column(sa.UUID(as_uuid=True), sa.ForeignKey("customers.id", ondelete="RESTRICT"), nullable=False)
+    deal_id = sa.Column(sa.UUID(as_uuid=True), sa.ForeignKey("deals.id", ondelete="SET NULL"), nullable=True)
+    doctor_user_id = sa.Column(sa.UUID(as_uuid=True), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    appointment_type = sa.Column(sa.String(80), nullable=False)
+    window_starts_on = sa.Column(sa.Date(), nullable=False)
+    window_ends_on = sa.Column(sa.Date(), nullable=False)
+    token_hash = sa.Column(sa.String(64), nullable=False, unique=True)
+    expires_at = sa.Column(sa.DateTime(timezone=True), nullable=False)
+    delivery = sa.Column(sa.String(20), nullable=False, server_default="copy")  # email | whatsapp | copy
+    outbound_message_id = sa.Column(sa.UUID(as_uuid=True), sa.ForeignKey("outbound_messages.id", ondelete="SET NULL"), nullable=True)
+    use_count = sa.Column(sa.Integer(), nullable=False, server_default="0")
+    last_used_at = sa.Column(sa.DateTime(timezone=True))
+    revoked_at = sa.Column(sa.DateTime(timezone=True))
+    revoked_by_user_id = sa.Column(sa.UUID(as_uuid=True), sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    revoke_reason = sa.Column(sa.String(200))
+    created_by_user_id = sa.Column(sa.UUID(as_uuid=True), sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at = sa.Column(sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False)
+
+    customer = relationship("Customer")
+    doctor = relationship("User", foreign_keys=[doctor_user_id])
+    created_by = relationship("User", foreign_keys=[created_by_user_id])
+    outbound_message = relationship("OutboundMessage")
+
+    __table_args__ = (
+        sa.CheckConstraint("window_ends_on >= window_starts_on", name="ck_booking_invitations_window"),
+        sa.Index("ix_booking_invitations_customer", "customer_id", "created_at"),
+    )
+
+
+class AppointmentNotification(Base):
+    """One patient email about a doctor appointment (confirmation / rescheduled / cancelled).
+    dedupe_key is unique, so a retried request can never queue the same email twice."""
+
+    __tablename__ = "appointment_notifications"
+
+    id = sa.Column(sa.UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, nullable=False)
+    appointment_id = sa.Column(sa.UUID(as_uuid=True), sa.ForeignKey("appointments.id", ondelete="CASCADE"), nullable=False)
+    kind = sa.Column(sa.String(20), nullable=False)
+    dedupe_key = sa.Column(sa.String(200), nullable=False, unique=True)
+    status = sa.Column(sa.String(20), nullable=False)  # queued | skipped
+    reason = sa.Column(sa.String(300))
+    outbound_message_id = sa.Column(sa.UUID(as_uuid=True), sa.ForeignKey("outbound_messages.id", ondelete="SET NULL"), nullable=True)
+    to_email = sa.Column(sa.String(320))
+    created_at = sa.Column(sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False)
+
+    outbound_message = relationship("OutboundMessage")
+
+    __table_args__ = (sa.Index("ix_appointment_notifications_appointment", "appointment_id", "created_at"),)

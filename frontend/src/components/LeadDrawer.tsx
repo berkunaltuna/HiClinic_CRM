@@ -5,7 +5,8 @@ import Link from "next/link";
 import { apiFetch } from "@/lib/api";
 import type { AuditLogOut, InboxCustomerOut, ThreadItem, TemplateOut } from "@/lib/types";
 import { fmtDateTime } from "@/lib/dates";
-import { PIPELINE_STAGES, SERVICE_TAGS, stageLabel, sourceMeta, ownerInitials } from "@/lib/constants";
+import { SERVICE_TAGS, sourceMeta, ownerInitials } from "@/lib/constants";
+import { usePipelineStages } from "@/lib/pipelineStages";
 import { useToast } from "@/components/Toast";
 import { WhatsAppQuickAction } from "@/components/WhatsAppQuickAction";
 
@@ -19,6 +20,8 @@ export function LeadDrawer({
   onUpdated: () => void;
 }) {
   const toast = useToast();
+  const pipeline = usePipelineStages();
+  const stageLabel = pipeline.labelFor;
   const [thread, setThread] = useState<ThreadItem[]>([]);
   const [activity, setActivity] = useState<AuditLogOut[]>([]);
   const [templates, setTemplates] = useState<TemplateOut[]>([]);
@@ -325,8 +328,8 @@ export function LeadDrawer({
               <div style={{ display: "grid", gap: 6 }}>
                 <div className="muted" style={{ fontSize: 12 }}>Stage</div>
                 <select value={lead.stage} onChange={(e) => setStage(e.target.value)} disabled={busy}>
-                  {PIPELINE_STAGES.map((s) => (
-                    <option key={s} value={s}>{stageLabel(s)}</option>
+                  {pipeline.stages.map((s) => (
+                    <option key={s.key} value={s.key}>{s.label}</option>
                   ))}
                 </select>
               </div>

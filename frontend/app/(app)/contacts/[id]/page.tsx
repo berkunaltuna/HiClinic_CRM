@@ -6,16 +6,20 @@ import { Topbar } from "@/components/Topbar";
 import { apiFetch } from "@/lib/api";
 import type { CustomerOut, DealOut, ThreadItem, TemplateOut } from "@/lib/types";
 import { fmtDateTime } from "@/lib/dates";
-import { PIPELINE_STAGES, SERVICE_TAGS, stageLabel } from "@/lib/constants";
+import { SERVICE_TAGS } from "@/lib/constants";
+import { usePipelineStages } from "@/lib/pipelineStages";
 import { useToast } from "@/components/Toast";
 import { WhatsAppQuickAction } from "@/components/WhatsAppQuickAction";
 import { MergeCustomerDialog } from "@/components/MergeCustomerDialog";
 import { ContactPermissionsCard } from "@/components/ContactPermissionsCard";
 import { PhotoRequestsCard } from "@/components/PhotoRequestsCard";
 import { CareTeamCard } from "@/components/CareTeamCard";
+import { DoctorBookingCard } from "@/components/DoctorBookingCard";
 
 export default function ContactDetailPage() {
   const toast = useToast();
+  const pipeline = usePipelineStages();
+  const stageLabel = pipeline.labelFor;
   const params = useParams();
   const id = String(params.id);
 
@@ -129,11 +133,11 @@ export default function ContactDetailPage() {
       await apiFetch<void>(`/customers/${id}/interactions`, {
         method: "POST",
         body: JSON.stringify({
-          channel: "whatsapp",
+          channel: "meeting",
           direction: "outbound",
           occurred_at: new Date().toISOString(),
           content: body,
-          subject: null,
+          subject: "Internal note",
         }),
       });
       setNote("");
@@ -277,8 +281,8 @@ export default function ContactDetailPage() {
                 <div>
                   <div className="muted" style={{ fontSize: 12 }}>Stage</div>
                   <select value={c.stage} onChange={(e) => setStage(e.target.value)}>
-                    {PIPELINE_STAGES.map((s) => (
-                      <option key={s} value={s}>{stageLabel(s)}</option>
+                    {pipeline.stages.map((s) => (
+                      <option key={s.key} value={s.key}>{s.label}</option>
                     ))}
                   </select>
                 </div>
@@ -300,6 +304,8 @@ export default function ContactDetailPage() {
             <PhotoRequestsCard customerId={c.id} />
 
             <CareTeamCard customerId={c.id} />
+
+            <DoctorBookingCard customerId={c.id} />
 
             <div className="card">
               <div className="cardHeader" style={{ fontWeight: 900 }}>Lead form details</div>
@@ -361,7 +367,7 @@ export default function ContactDetailPage() {
             <div className="card">
               <div className="cardHeader" style={{ fontWeight: 900 }}>Add note</div>
               <div className="cardBody" style={{ display: "grid", gap: 8 }}>
-                <textarea rows={4} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Add a note (saved as outbound interaction)…" />
+                <textarea rows={4} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Add an internal note…" />
                 <button className="btn btnPrimary" onClick={addNote} disabled={!note.trim()}>Add note</button>
               </div>
             </div>

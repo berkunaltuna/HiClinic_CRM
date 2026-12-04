@@ -363,7 +363,7 @@ def resolve_customer_booking(
     q = (
         db.query(Appointment)
         .options(joinedload(Appointment.event).joinedload(Event.days))
-        .filter(Appointment.customer_id == customer.id)
+        .filter(Appointment.customer_id == customer.id, Appointment.event_id.isnot(None))
     )
     if appointment_id is not None:
         appt = q.filter(Appointment.id == appointment_id).first()
@@ -767,6 +767,8 @@ def _upcoming_confirmed_appointments(db: Session, now: datetime) -> list[Appoint
         .options(joinedload(Appointment.event).joinedload(Event.days), joinedload(Appointment.customer), joinedload(Appointment.deal))
         .filter(Appointment.status.in_(CONFIRMED_APPOINTMENT_STATUSES))
         .filter(Appointment.starts_at > _uk_now_as_stored(now))
+        # Event bookings only: doctor appointments queue their own confirmation when booked.
+        .filter(Appointment.event_id.isnot(None))
         .order_by(Appointment.created_at.asc())
         .all()
     )
@@ -1120,7 +1122,7 @@ def get_recipient(db: Session, automation_key: str, customer_id, appointment_id=
         raise RecipientActionError("Patient not found", 404)
     if automation_key == CONFIRMATION:
         appt = db.get(Appointment, appointment_id) if appointment_id else None
-        if appt is None or appt.customer_id != customer.id:
+        if appt is None or appt.customer_id != customer.id or appt.event_id is None:
             raise RecipientActionError("Event booking not found for this patient", 404)
         rnd = _confirmation_round(db, appt)
         return Recipient(CONFIRMATION, customer, appt, rnd.kind, rnd.revision, rnd.rows, rnd.is_new, rnd.sends)

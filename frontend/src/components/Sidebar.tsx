@@ -20,10 +20,11 @@ const NAV = [
   { href: "/activity", label: "Activity" },
   { href: "/users", label: "Users" },
   { href: "/care-team", label: "Care team" },
+  { href: "/doctor-calendars", label: "Doctor calendars" },
 ];
 
 // Pages the API only serves to admins; hidden from everyone else.
-const ADMIN_ONLY = new Set(["/users", "/care-team"]);
+const ADMIN_ONLY = new Set(["/users", "/care-team", "/doctor-calendars"]);
 
 type SidebarProps = {
   collapsed: boolean;

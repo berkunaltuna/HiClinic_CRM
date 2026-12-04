@@ -671,3 +671,39 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 3px soli
 .requestWindowHeader { position: sticky; top: 0; z-index: 10; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 16px; background: var(--surface); border-bottom: 1px solid var(--border); }
 .requestWindowBody { max-width: 980px; margin: 0 auto; padding: 16px; }
 .requestWindowBody > * { min-width: 0; }
+
+/* Doctor availability calendar (src/components/AvailabilityCalendar.tsx) */
+.calWeek { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+.calDay .cardBody { padding: 10px; }
+.calWindow { font-size: 13px; padding: 6px 8px; border-radius: 8px; background: rgba(30,103,150,0.08); border: 1px solid rgba(30,103,150,0.2); }
+.calOff { font-size: 13px; padding: 6px 8px; border-radius: 8px; background: rgba(220,38,38,0.06); border: 1px dashed rgba(220,38,38,0.4); color: #991b1b; }
+.calForm { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.calForm > label { display: grid; gap: 4px; font-size: 12px; font-weight: 700; min-width: 0; }
+.calForm .calWide { grid-column: 1 / -1; }
+@media (max-width: 600px) {
+  .calWeek, .calForm { grid-template-columns: 1fr; }
+}
+
+/* Patient booking page (app/portal/book) */
+.bookPage { max-width: 720px; margin: 0 auto; padding: 16px; display: grid; gap: 14px; }
+.bookSlots { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; }
+.bookSlots .btn { justify-content: center; padding: 10px 6px; }
+
+/* Pipeline tab customizer */
+.pipeCustList { display: grid; gap: 6px; }
+.pipeCustRow { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.pipeCustOrder { display: flex; flex-direction: column; gap: 1px; }
+.pipeCustOrder button { border: 0; background: transparent; cursor: pointer; font-size: 9px; line-height: 1; padding: 1px 3px; color: var(--muted, #64748b); }
+.pipeCustOrder button:disabled { opacity: .25; cursor: default; }
+.pipeCustColor { position: relative; }
+.pipeCustColor summary { list-style: none; width: 18px; height: 18px; border-radius: 50%; cursor: pointer; border: 2px solid #fff; box-shadow: 0 0 0 1px var(--border); }
+.pipeCustColor summary::-webkit-details-marker { display: none; }
+.pipeCustSwatches { position: absolute; top: 24px; left: 0; z-index: 5; display: grid; grid-template-columns: repeat(5, 20px); gap: 6px; padding: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+.pipeCustSwatches button { width: 20px; height: 20px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px var(--border); cursor: pointer; padding: 0; }
+.pipeCustSwatches button.active { box-shadow: 0 0 0 2px var(--primary); }
+.pipeCustDelete { border: 0; background: transparent; cursor: pointer; font-size: 14px; padding: 2px 4px; border-radius: 6px; }
+.pipeCustDelete:hover { background: rgba(239,68,68,.1); }
+.pipeCustLock { font-size: 12px; padding: 2px 5px; opacity: .55; cursor: help; }
+.pipeCustRemoved { display: grid; gap: 6px; padding: 10px; border: 1px dashed rgba(239,68,68,.45); border-radius: 10px; background: rgba(239,68,68,.04); }
+.pipeCustFooter { display: grid; gap: 10px; padding: 12px 14px; border-top: 1px solid var(--border); background: var(--surface); }
+.kanbanColHeader .kanbanCollapseBtn:disabled { opacity: .35; cursor: default; }

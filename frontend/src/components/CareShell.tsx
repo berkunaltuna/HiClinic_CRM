@@ -59,7 +59,10 @@ export function CareShell({
         </div>
         <nav aria-label={`${title} navigation`} className="careNav">
           {nav.map((n) => {
-            const active = pathname === n.href || pathname?.startsWith(n.href + "/");
+            // The longest matching entry wins, so "/assistant" isn't active on "/assistant/calendar".
+            const matches = (h: string) => pathname === h || !!pathname?.startsWith(h + "/");
+            const best = nav.filter((o) => matches(o.href)).sort((a, b) => b.href.length - a.href.length)[0];
+            const active = best?.href === n.href;
             return (
               <Link key={n.href} href={n.href} className={`btn ${active ? "btnPrimary" : ""}`.trim()} aria-current={active ? "page" : undefined}>
                 {n.label}

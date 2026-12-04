@@ -161,6 +161,15 @@ class Settings:
     # Lifetime of the one-document link a patient gets to open their proforma.
     portal_document_link_seconds: int = int(os.getenv("PORTAL_DOCUMENT_LINK_SECONDS", "120"))
 
+    # Doctor appointment booking (see app/services/scheduling.py).
+    # Default IANA zone for new availability and for showing times to patients.
+    clinic_timezone: str = os.getenv("CLINIC_TIMEZONE", "Europe/London")
+    # A patient booking link expires after this long (and never after its booking period ends).
+    booking_link_ttl_hours: int = int(os.getenv("BOOKING_LINK_TTL_HOURS", "336"))
+    booking_portal_session_minutes: int = int(os.getenv("BOOKING_PORTAL_SESSION_MINUTES", "30"))
+    # Longest booking period a link may offer, and longest availability rule.
+    booking_max_window_days: int = int(os.getenv("BOOKING_MAX_WINDOW_DAYS", "120"))
+
     # Phase 4B: optional keyword-to-tag mapping for inbound messages.
     # Example: {"implant": "implant_interest", "hair": "hair_transplant"}
     _keyword_tags_raw: str = os.getenv("KEYWORD_TAGS_JSON", "{}")

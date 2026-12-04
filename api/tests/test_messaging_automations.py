@@ -799,9 +799,11 @@ def test_no_confirmation_for_event_interest_without_a_slot(client, db, auth_head
     assert "linked to the event 'London consultation days' but has no booked time slot" in r.json()["detail"]
 
 
-def test_appointments_only_exist_as_event_bookings(db):
-    # There is no "generic" appointment in this CRM: every appointment row is a booking into an event.
-    assert Appointment.__table__.c.event_id.nullable is False
+def test_appointments_are_event_bookings_or_doctor_appointments(db):
+    # No "generic" appointment: every row is a booking into an event or with a doctor (the
+    # confirmation automation only ever handles event bookings).
+    checks = {c.name: str(c.sqltext) for c in Appointment.__table__.constraints if c.__class__.__name__ == "CheckConstraint"}
+    assert checks["ck_appointments_event_or_doctor"] == "event_id IS NOT NULL OR doctor_user_id IS NOT NULL"
 
 
 def test_cancelled_booking_gets_no_confirmation(client, db, auth_headers, admin_headers, templates):

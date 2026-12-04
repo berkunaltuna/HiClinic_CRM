@@ -143,7 +143,8 @@ def analyse_merge(db: Session, *, survivor: Customer, loser: Customer) -> MergeA
     divergent: list[BookingPair] = []
     for sa_appt in survivor_appts:
         for la_appt in loser_appts:
-            if sa_appt.event_id != la_appt.event_id or sa_appt.starts_at != la_appt.starts_at:
+            # Event bookings only; doctor appointments are reassigned like any other row.
+            if sa_appt.event_id is None or sa_appt.event_id != la_appt.event_id or sa_appt.starts_at != la_appt.starts_at:
                 continue
             same_detail = (
                 sa_appt.status == la_appt.status
@@ -313,7 +314,7 @@ def lock_affected_events(db: Session, *customer_ids: UUID) -> None:
     event_ids = {
         row[0]
         for row in db.query(Appointment.event_id)
-        .filter(Appointment.customer_id.in_(customer_ids))
+        .filter(Appointment.customer_id.in_(customer_ids), Appointment.event_id.isnot(None))
         .distinct()
         .all()
     }

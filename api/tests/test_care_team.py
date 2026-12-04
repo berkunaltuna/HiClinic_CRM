@@ -125,7 +125,11 @@ def team(client, admin_headers):
 
 # --- 1. doctors are kept out of the CRM ------------------------------------------------
 
-CARE_ALLOWED_PREFIXES = ("/auth", "/care", "/photo-requests", "/portal", "/health", "/customers/{customer_id}/photo-requests", "/customers/{customer_id}/proforma")
+CARE_ALLOWED_PREFIXES = (
+    "/auth", "/care", "/photo-requests", "/portal", "/health", "/customers/{customer_id}/photo-requests", "/customers/{customer_id}/proforma",
+    # Doctor scheduling: routes check role, doctor assignment and patient access themselves.
+    "/scheduling", "/customers/{customer_id}/doctor-appointments", "/customers/{customer_id}/booking-invitations", "/booking-invitations",
+)
 
 
 def _concrete(path: str) -> str:

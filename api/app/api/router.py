@@ -31,6 +31,9 @@ from app.api import (
     patient_portal,
     patient_documents,
     care_team,
+    scheduling,
+    booking_portal,
+    pipeline,
 )
 
 api_router = APIRouter()
@@ -73,3 +76,8 @@ api_router.include_router(photo_requests.router)
 api_router.include_router(patient_portal.router)
 api_router.include_router(patient_documents.router)
 api_router.include_router(care_team.router)
+
+# Doctor availability and appointment booking: staff + patient booking links
+api_router.include_router(scheduling.router)
+api_router.include_router(booking_portal.router)
+api_router.include_router(pipeline.router)

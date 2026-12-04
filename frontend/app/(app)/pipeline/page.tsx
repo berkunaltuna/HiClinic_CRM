@@ -2,9 +2,12 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Topbar } from "@/components/Topbar";
-import { apiFetch } from "@/lib/api";
+import { apiDownloadFile, apiFetch } from "@/lib/api";
 import type { EventOut, InboxCustomerOut, TagOut } from "@/lib/types";
-import { LOST_REASONS, PIPELINE_STAGES, SERVICE_TAGS, stageLabel, sourceMeta, stageAccent, ownerInitials, countryFromPhone } from "@/lib/constants";
+import { LOST_REASONS, SERVICE_TAGS, sourceMeta, ownerInitials, countryFromPhone } from "@/lib/constants";
+import { usePipelineStages } from "@/lib/pipelineStages";
+import { useMe } from "@/lib/useMe";
+import { PipelineCustomizer } from "@/components/PipelineCustomizer";
 import { LeadDrawer } from "@/components/LeadDrawer";
 import { useToast } from "@/components/Toast";
 
@@ -40,6 +43,14 @@ function depositValue(amount?: string | null): number | null {
 
 export default function PipelinePage() {
   const toast = useToast();
+  const pipeline = usePipelineStages();
+  const { me } = useMe();
+  const isAdmin = me?.role === "admin";
+  const [customizing, setCustomizing] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const PIPELINE_STAGES = useMemo(() => pipeline.stages.map((s) => s.key), [pipeline.stages]);
+  const stageLabel = pipeline.labelFor;
+  const stageAccent = (key: string) => pipeline.stages.find((s) => s.key === key)?.color || "#94a3b8";
   const [leads, setLeads] = useState<InboxCustomerOut[]>([]);
   const [events, setEvents] = useState<EventOut[]>([]);
   const [busy, setBusy] = useState(true);
@@ -171,7 +182,7 @@ export default function PipelinePage() {
         ].filter(Boolean).join(" ").toLowerCase();
         if (!haystack.includes(query)) continue;
       }
-      const key = PIPELINE_STAGES.includes(l.stage) ? l.stage : "new";
+      const key = PIPELINE_STAGES.includes(l.stage) ? l.stage : (PIPELINE_STAGES.includes("new") ? "new" : PIPELINE_STAGES[0]);
       map[key].push(l);
     }
     const sorter = alphabetical
@@ -181,7 +192,13 @@ export default function PipelinePage() {
         : (a: InboxCustomerOut, b: InboxCustomerOut) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
     for (const s of PIPELINE_STAGES) map[s].sort(sorter);
     return map;
-  }, [leads, dateDir, alphabetical, source, formFilter, q]);
+  }, [leads, dateDir, alphabetical, source, formFilter, q, PIPELINE_STAGES]);
+
+  const stageCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const l of leads) counts[l.stage] = (counts[l.stage] || 0) + 1;
+    return counts;
+  }, [leads]);
 
   const allCollapsed = PIPELINE_STAGES.every((s) => {
     const stageLeads = grouped[s] || [];
@@ -189,6 +206,31 @@ export default function PipelinePage() {
   });
 
   const totalSelected = selectedIds.size;
+
+  async function exportExcel(stage?: string) {
+    // One tab: that column's leads (filters applied). Otherwise the selected cards if any,
+    // else everything the board currently shows, in board order.
+    const visible = stage ? grouped[stage] || [] : PIPELINE_STAGES.flatMap((s) => grouped[s] || []);
+    const ids = !stage && totalSelected > 0 ? visible.filter((l) => selectedIds.has(l.id)).map((l) => l.id) : visible.map((l) => l.id);
+    if (!ids.length) {
+      toast.push(stage ? `No leads in ${stageLabel(stage)} to export` : "No leads to export", "error");
+      return;
+    }
+    setExporting(true);
+    try {
+      const today = new Date().toISOString().slice(0, 10);
+      const slug = stage ? stageLabel(stage).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") : "pipeline";
+      await apiDownloadFile("/pipeline/export.xlsx", `${slug}-with-notes-${today}.xlsx`, {
+        method: "POST",
+        body: JSON.stringify({ ids }),
+      });
+      toast.push(`Exported ${ids.length} lead${ids.length === 1 ? "" : "s"}`);
+    } catch (err: any) {
+      toast.push(err?.message || "Export failed", "error");
+    } finally {
+      setExporting(false);
+    }
+  }
 
   function toggleSelected(id: string) {
     setSelectedIds((prev) => {
@@ -335,6 +377,20 @@ export default function PipelinePage() {
             <button type="button" className="btn" onClick={() => toggleCollapseAll(allCollapsed)}>
               {allCollapsed ? "Expand all" : "Collapse all"}
             </button>
+            <button
+              type="button"
+              className="btn"
+              disabled={exporting}
+              onClick={() => exportExcel()}
+              title={totalSelected > 0 ? "Download the selected leads with their notes as an Excel file" : "Download the leads shown on the board with their notes as an Excel file"}
+            >
+              {exporting ? "Exporting…" : totalSelected > 0 ? `⬇ Export ${totalSelected} to Excel` : "⬇ Export to Excel"}
+            </button>
+            {isAdmin && (
+              <button type="button" className="btn" onClick={() => setCustomizing(true)} title="Rename, reorder, add or delete pipeline tabs">
+                ⚙ Customize
+              </button>
+            )}
           </div>
           {totalSelected > 0 ? (
             <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
@@ -393,6 +449,16 @@ export default function PipelinePage() {
                 <span className="stageAccentBar" style={{ background: accent }} />
                 <div style={{ fontWeight: 900, flex: 1, minWidth: 0 }}>{stageLabel(stage)}</div>
                 <span className="chip"><b>{stageLeads.length}</b> leads</span>
+                <button
+                  type="button"
+                  className="kanbanCollapseBtn"
+                  title={`Export ${stageLabel(stage)} to Excel (with notes)`}
+                  aria-label={`Export ${stageLabel(stage)} to Excel`}
+                  disabled={exporting || stageLeads.length === 0}
+                  onClick={() => exportExcel(stage)}
+                >
+                  ⬇
+                </button>
                 <button
                   type="button"
                   className="kanbanCollapseBtn"
@@ -502,6 +568,19 @@ export default function PipelinePage() {
           );
         })}
       </div>
+
+      {customizing && (
+        <PipelineCustomizer
+          initial={{ stages: pipeline.stages, protected: pipeline.protected }}
+          counts={stageCounts}
+          onClose={() => setCustomizing(false)}
+          onSaved={() => {
+            setCustomizing(false);
+            toast.push("Pipeline tabs saved");
+            load();
+          }}
+        />
+      )}
 
       {selected && (
         <LeadDrawer

@@ -8,6 +8,7 @@ import { fmtDateTime } from "@/lib/dates";
 import { useToast } from "@/components/Toast";
 import { IssuedLink, onPhotoRequestChanged, openPhotoRequestWindow } from "@/components/PhotoRequestView";
 import { NewPhotoRequestForm } from "@/components/NewPhotoRequestForm";
+import { DoctorBookingCard } from "@/components/DoctorBookingCard";
 import { type CarePatientDetailOut, type IssuedLinkOut, EMAIL_STATUS_LABELS, photoStatusLabel } from "@/lib/photoRequests";
 
 export default function DoctorPatientPage() {
@@ -92,6 +93,7 @@ export default function DoctorPatientPage() {
           )}
         </div>
       </section>
+      <DoctorBookingCard customerId={p.id} />
     </>
   );
 }

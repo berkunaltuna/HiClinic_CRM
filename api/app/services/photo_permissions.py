@@ -45,6 +45,13 @@ PERMISSIONS: dict[str, frozenset[str]] = {
     "proforma.upload": CRM_STAFF | {"doctor_assistant"},
     # Care-team administration.
     "care_team.manage": frozenset({"admin"}),
+    # Doctor scheduling (app/services/scheduling.py). Each is further limited to the doctors
+    # the user may act for: doctors themselves, assistants their assigned doctors, admins all.
+    "availability.manage": frozenset({"admin", "doctor", "doctor_assistant"}),
+    # Send a patient a booking link / book a doctor slot for a patient.
+    "booking.invite": CRM_STAFF | {"doctor", "doctor_assistant"},
+    # View, cancel and reschedule doctor appointments.
+    "doctor_appointment.manage": CRM_STAFF | {"doctor", "doctor_assistant"},
 }
 
 

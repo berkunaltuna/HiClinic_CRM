@@ -73,8 +73,8 @@ export async function apiUpload<T>(path: string, formData: FormData, init: Reque
 }
 
 /** GET a binary response (e.g. an .xlsx export) and trigger a browser save. */
-export async function apiDownloadFile(path: string, filename: string): Promise<void> {
-  const res = await rawFetch(path);
+export async function apiDownloadFile(path: string, filename: string, init: RequestInit = {}): Promise<void> {
+  const res = await rawFetch(path, init);
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
